@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs a release of the game server on this server and restarts it,
-# unless it's already installed from that release. See deploy/README.md.
+# unless it's already installed from that release. See Deploying in the README.
 #
 #   deploy/install [options]
 #
