@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Installs a release of the game server on this server and restarts it,
+# unless it's already installed from that release. See deploy/README.md.
+#
+#   deploy/install [options]
+#
+#   --release TAG   install this release instead of the latest
+#   --force         install it even if it's already installed
+#   --dry-run       only show what would be installed
+
+set -euo pipefail
+
+# Everything goes in live/ in the checkout this script is in, which git
+# ignores.
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+live=$repo/live
+releases=https://github.com/arjunpat/talespin/releases
+installed=$live/installed
+binary=talespin-server-x86_64-linux
+
+die() {
+	echo "install: $*" >&2
+	exit 1
+}
+
+usage() {
+	awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
+}
+
+tag=
+force=
+dry_run=
+while [ $# -gt 0 ]; do
+	case $1 in
+	--release)
+		[ $# -ge 2 ] || die "--release needs a tag"
+		tag=$2
+		shift 2
+		;;
+	--force) force=1 && shift ;;
+	--dry-run) dry_run=1 && shift ;;
+	-h | --help) usage && exit ;;
+	*) die "unknown argument $1; see --help" ;;
+	esac
+done
+
+case $(uname -m) in
+x86_64 | amd64) ;;
+*) die "releases have no server for $(uname -m)" ;;
+esac
+
+if [ -z "$tag" ]; then
+	url=$(curl -fsSIL -o /dev/null -w '%{url_effective}' "$releases/latest") ||
+		die "couldn't find the latest release at $releases"
+	case $url in
+	*/releases/tag/*) tag=${url##*/} ;;
+	*) die "there's no latest release at $releases" ;;
+	esac
+fi
+
+if [ -z "$force" ] && [ -f "$installed" ] && [ "$(cat "$installed")" = "$tag" ]; then
+	echo "Release $tag is already installed."
+	exit
+fi
+if [ -n "$dry_run" ]; then
+	echo "Release $tag would be installed."
+	exit
+fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+for file in SHA256SUMS "$binary"; do
+	curl -fsSL --retry 3 -o "$tmp/$file" "$releases/download/$tag/$file" ||
+		die "couldn't download $file of release $tag"
+done
+expected=$(awk -v file="$binary" '$2 == file { print $1 }' "$tmp/SHA256SUMS")
+actual=$(sha256sum "$tmp/$binary" | cut -d ' ' -f 1)
+[ -n "$expected" ] && [ "$actual" = "$expected" ] ||
+	die "$binary of release $tag doesn't match its SHA256SUMS"
+
+mkdir -p "$live"
+install -m 755 "$tmp/$binary" "$live/talespin-server.new"
+mv -f "$live/talespin-server.new" "$live/talespin-server"
+systemctl restart talespind
+
+# Waits up to 10 seconds for it to answer.
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+	sleep 1
+	if curl -fsS -o /dev/null http://127.0.0.1:8081/ 2> /dev/null; then
+		echo "$tag" > "$installed"
+		echo "Installed release $tag."
+		exit
+	fi
+done
+die "the new server isn't answering; see journalctl -u talespind"

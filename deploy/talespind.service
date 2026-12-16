@@ -1,0 +1,15 @@
+# The game server as a systemd service, run as root in live/ of the checkout
+# in /root/talespin. deploy/README.md shows how to install and update it.
+
+[Unit]
+Description=Talespin, a fun game!
+After=network.target
+
+[Service]
+ExecStart=/root/talespin/live/talespin-server
+WorkingDirectory=/root/talespin/live
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,45 @@
+# Builds the game server when it changes and publishes it as a GitHub release,
+# which deploy/install puts on the server. Run it from the Actions tab to
+# release anyway.
+name: Release server
+
+on:
+  push:
+    branches: [main]
+    paths: [talespin-server/**, .github/workflows/release.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    env:
+      # Statically linked, so it runs on any Linux regardless of its C library.
+      TARGET: x86_64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          target: ${{ env.TARGET }}
+          # Warnings don't fail the build.
+          rustflags: ''
+          cache-workspaces: talespin-server
+      - run: cargo build --release --locked --target "$TARGET"
+        working-directory: talespin-server
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp "talespin-server/target/$TARGET/release/talespin-server" talespin-server-x86_64-linux
+          sha256sum talespin-server-x86_64-linux > SHA256SUMS
+          tag="release-$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
+          gh release create "$tag" talespin-server-x86_64-linux SHA256SUMS \
+            --target "$GITHUB_SHA" --title "$tag" \
+            --notes "The game server, built from ${GITHUB_SHA::7}."

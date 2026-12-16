@@ -61,3 +61,32 @@ sysctl -w net.core.netdev_max_backlog=65535
 - **1M+ connections** - Full tuning, 16GB+ RAM
 
 Memory usage is roughly 5-10 KB per connection (Tokio task + WebSocket state + application state).
+
+## Deploying
+
+The server runs at api.talespin.live, from a checkout of this repository in
+`/root/talespin` on the server. After each push to `main` that changes the
+server, the [release workflow](.github/workflows/release.yml) builds it for
+x86_64 Linux and publishes a GitHub release. To install the latest release
+(into `live/`, which git ignores) and restart the server:
+
+```bash
+cd /root/talespin
+git pull --ff-only
+deploy/install
+```
+
+`--dry-run` shows what it would install, `--release <tag>` installs another
+release and `--force` reinstalls. Logs: `journalctl -u talespind -f`
+
+To set up a server with nginx and a certificate for api.talespin.live from
+certbot:
+
+```bash
+git clone https://github.com/arjunpat/talespin.git /root/talespin
+cp /root/talespin/deploy/talespind.service /etc/systemd/system/
+systemctl daemon-reload && systemctl enable talespind
+/root/talespin/deploy/install
+cp /root/talespin/deploy/nginx.conf /etc/nginx/conf.d/talespin.conf
+nginx -t && systemctl reload nginx
+```
